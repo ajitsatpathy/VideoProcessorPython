@@ -15,7 +15,8 @@ class Config:
             "min_stationary_seconds": 3.0,
             "motion_threshold": 150000,
             "blur_plates": True,
-            "enable_gpu": True
+            "enable_gpu": True,
+            "enable_video_preview": False
         }
         self.load()
 

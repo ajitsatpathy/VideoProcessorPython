@@ -8,5 +8,6 @@
     "min_stationary_seconds": 3.0,
     "motion_threshold": 150000,
     "blur_plates": false,
-    "enable_gpu": true
+    "enable_gpu": true,
+    "enable_video_preview": false
 }

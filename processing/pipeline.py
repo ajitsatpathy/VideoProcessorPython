@@ -29,7 +29,8 @@ class VideoPipeline:
         output_dir.mkdir(exist_ok=True)
         
         speed = self.config.get("speed_multiplier", 4.0)
-        blur_enabled = bool(self.config.get("blur_plates", True))
+        blur_enabled = self.config.get("blur_plates", True)
+        preview_enabled = self.config.get("enable_video_preview", self.config.get("enable_preview", False))
         music_path = self.config.get("music_path", "")
         
         valid_exts = ['.mp4', '.mov', '.avi', '.mkv']
@@ -123,7 +124,7 @@ class VideoPipeline:
                 out.write(frame)
 
                 # Send preview to GUI (throttle to avoid UI freeze)
-                if self.frame_callback and frame_count % (frame_skip * 5) == 0:
+                if preview_enabled and self.frame_callback and frame_count % (frame_skip * 5) == 0:
                     # Resize for preview
                     preview = cv2.resize(frame, (640, 360))
                     # Convert BGR to RGB for Qt

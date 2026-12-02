@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 import numpy as np
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
                                QPushButton, QLabel, QFileDialog, QProgressBar, 
@@ -76,9 +77,15 @@ class MainWindow(QMainWindow):
         settings_layout.addRow("Speed Multiplier:", self.spin_speed)
 
         # Checkboxes
+        checkbox_layout = QHBoxLayout()
         self.chk_blur = QCheckBox("Enable License Plate Blurring")
         self.chk_blur.setChecked(app_config.get("blur_plates", True))
-        settings_layout.addRow("", self.chk_blur)
+        self.chk_preview = QCheckBox("Enable Video Preview")
+        self.chk_preview.setChecked(app_config.get("enable_video_preview", False))
+        checkbox_layout.addWidget(self.chk_blur)
+        checkbox_layout.addWidget(self.chk_preview)
+        checkbox_layout.addStretch()
+        settings_layout.addRow("", checkbox_layout)
 
         settings_group.setLayout(settings_layout)
         main_layout.addWidget(settings_group)
@@ -143,6 +150,11 @@ class MainWindow(QMainWindow):
         # Update config from UI
         app_config.set("speed_multiplier", self.spin_speed.value())
         app_config.set("blur_plates", self.chk_blur.isChecked())
+        app_config.set("enable_video_preview", self.chk_preview.isChecked())
+
+        if not self.chk_preview.isChecked():
+            self.lbl_preview.clear()
+            self.lbl_preview.setText("Video Preview")
 
         self.btn_start.setEnabled(False)
         self.btn_cancel.setEnabled(True)
@@ -198,6 +210,8 @@ class MainWindow(QMainWindow):
         self.txt_logs.append(text)
 
     def update_preview(self, frame_array):
+        if not self.chk_preview.isChecked():
+            return
         h, w, ch = frame_array.shape
         bytes_per_line = ch * w
         q_img = QImage(frame_array.data, w, h, bytes_per_line, QImage.Format_RGB888)
@@ -207,7 +221,11 @@ class MainWindow(QMainWindow):
 
     def apply_dark_theme(self):
         # Basic Dark Mode
-        self.setStyleSheet("""
+        assets_dir = Path(__file__).resolve().parent / "assets"
+        up_arrow_path = (assets_dir / "up_arrow.svg").as_posix()
+        down_arrow_path = (assets_dir / "down_arrow.svg").as_posix()
+
+        style = """
             QWidget {
                 background-color: #2b2b2b;
                 color: #ffffff;
@@ -225,9 +243,57 @@ class MainWindow(QMainWindow):
             QPushButton:disabled {
                 background-color: #555555;
             }
-            QTextEdit, QSpinBox, QDoubleSpinBox {
+            QTextEdit, QSpinBox {
                 background-color: #1e1e1e;
                 border: 1px solid #333333;
+            }
+            QDoubleSpinBox {
+                background-color: #1e1e1e;
+                color: #ffffff;
+                border: 1px solid #333333;
+                border-radius: 4px;
+                min-height: 36px;
+                padding-right: 32px;
+                font-size: 14px;
+            }
+            QDoubleSpinBox::up-button {
+                subcontrol-origin: border;
+                subcontrol-position: top right;
+                width: 30px;
+                background-color: #2e2e2e;
+                border-left: 1px solid #333333;
+                border-bottom: 1px solid #333333;
+                border-top-right-radius: 4px;
+            }
+            QDoubleSpinBox::up-button:hover {
+                background-color: #3e3e3e;
+            }
+            QDoubleSpinBox::up-button:pressed {
+                background-color: #0078D7;
+            }
+            QDoubleSpinBox::up-arrow {
+                image: url("__UP_ARROW_PATH__");
+                width: 10px;
+                height: 10px;
+            }
+            QDoubleSpinBox::down-button {
+                subcontrol-origin: border;
+                subcontrol-position: bottom right;
+                width: 30px;
+                background-color: #2e2e2e;
+                border-left: 1px solid #333333;
+                border-bottom-right-radius: 4px;
+            }
+            QDoubleSpinBox::down-button:hover {
+                background-color: #3e3e3e;
+            }
+            QDoubleSpinBox::down-button:pressed {
+                background-color: #0078D7;
+            }
+            QDoubleSpinBox::down-arrow {
+                image: url("__DOWN_ARROW_PATH__");
+                width: 10px;
+                height: 10px;
             }
             QGroupBox {
                 border: 1px solid #444444;
@@ -238,5 +304,7 @@ class MainWindow(QMainWindow):
                 left: 10px;
                 padding: 0 3px 0 3px;
             }
-        """)
+        """.replace("__UP_ARROW_PATH__", up_arrow_path).replace("__DOWN_ARROW_PATH__", down_arrow_path)
+
+        self.setStyleSheet(style)
 
