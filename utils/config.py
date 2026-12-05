@@ -15,10 +15,24 @@ class Config:
             "min_stationary_seconds": 3.0,
             "motion_threshold": 150000,
             "blur_mode": 1,
+            "blur_human_face": False,
             "enable_gpu": True,
             "enable_video_preview": False
         }
         self.load()
+
+    @staticmethod
+    def _normalize_bool(value, default=False):
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in ("true", "1", "yes", "on")
+        try:
+            return bool(int(value))
+        except (ValueError, TypeError):
+            return bool(value)
 
     @staticmethod
     def _normalize_blur_mode(value):
@@ -50,6 +64,8 @@ class Config:
                     elif "blur_plates" in loaded:
                         self.settings["blur_mode"] = 3 if loaded["blur_plates"] else 1
                     self.settings.pop("blur_plates", None)
+                    if "blur_human_face" in loaded:
+                        self.settings["blur_human_face"] = self._normalize_bool(loaded["blur_human_face"], False)
             except Exception as e:
                 print(f"Error loading config: {e}")
 
@@ -75,6 +91,8 @@ class Config:
             return
         if key == "blur_mode":
             value = self._normalize_blur_mode(value)
+        elif key == "blur_human_face":
+            value = self._normalize_bool(value, False)
         self.settings[key] = value
         if auto_save:
             self.save()

@@ -4,6 +4,7 @@ from pathlib import Path
 from utils.logger import logger
 from processing.motion_detector import MotionDetector
 from processing.plate_detector import PlateDetector
+from processing.face_detector import FaceDetector
 from processing.audio_processor import AudioProcessor
 
 class VideoPipeline:
@@ -14,6 +15,7 @@ class VideoPipeline:
         self.frame_callback = frame_callback
         self.is_cancelled = False
         self.plate_detector = None
+        self.face_detector = None
 
     def _log(self, message):
         logger.info(message)
@@ -76,6 +78,30 @@ class VideoPipeline:
             self.plate_detector = None
 
         plate_detector = self.plate_detector
+
+        # Human Face Model loading logic:
+        blur_human_face = self.config.get("blur_human_face", False)
+        if isinstance(blur_human_face, str):
+            blur_human_face = blur_human_face.lower().strip() in ("true", "1", "yes", "on")
+        blur_human_face = bool(blur_human_face)
+
+        if blur_human_face:
+            self._log("Face blur enabled")
+            self._log("Loading face detection model...")
+            self.face_detector = FaceDetector(
+                model_path=self.config.get("face_model_path", None),
+                enabled=True,
+                enable_gpu=self.config.get("enable_gpu", True)
+            )
+            if self.face_detector.model:
+                self._log("Face detection model loaded")
+            else:
+                self._log("Warning: Face detection model could not be loaded.")
+        else:
+            self._log("Face blur disabled")
+            self.face_detector = None
+
+        face_detector = self.face_detector
         
         # Read first video to get properties
         cap = cv2.VideoCapture(str(videos[0]))
@@ -97,6 +123,11 @@ class VideoPipeline:
                 break
 
             self._log(f"Processing video {i+1} of {total_videos}: {video_path.name}")
+            if face_detector:
+                face_detector.reset_tracking()
+                self._log("Applying face blur...")
+                logger.info("Applying face blur on frames")
+
             cap = cv2.VideoCapture(str(video_path))
             
             # Motion detector per video or global? Let's do per video for simplicity, 
@@ -131,6 +162,10 @@ class VideoPipeline:
                 if blur_mode_str not in ("1", "none", "false", "0") and plate_detector:
                     frame = plate_detector.blur_plates(frame)
 
+                # 4. Human Face Blurring
+                if blur_human_face and face_detector:
+                    frame = face_detector.blur_faces(frame)
+
                 # Ensure frame matches output dimensions
                 if frame.shape[1] != width or frame.shape[0] != height:
                     frame = cv2.resize(frame, (width, height))
@@ -152,6 +187,9 @@ class VideoPipeline:
                 self.progress_callback(int(((i + 1) / total_videos) * 100))
 
         out.release()
+
+        if blur_human_face and face_detector:
+            self._log("Face blur completed")
 
         if self.is_cancelled:
             if temp_output.exists():

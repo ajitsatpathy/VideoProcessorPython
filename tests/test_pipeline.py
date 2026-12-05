@@ -208,5 +208,52 @@ class TestVideoPipelineModelLoading(unittest.TestCase):
         self.assertTrue(any("License plate blurring is enabled" in msg for msg in logs))
         self.assertTrue(any("loaded successfully" in msg for msg in logs))
 
+    @patch("processing.pipeline.FaceDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_face_model_not_loaded_when_blur_human_face_is_false(self, mock_audio, mock_face_detector_cls):
+        logs = []
+        config = {
+            "input_dir": str(self.input_dir),
+            "output_dir": str(self.output_dir),
+            "blur_human_face": False,
+            "speed_multiplier": 1.0
+        }
+        pipeline = VideoPipeline(config, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_face_detector_cls.assert_not_called()
+        self.assertIsNone(pipeline.face_detector)
+        self.assertTrue(any("Face blur disabled" in msg for msg in logs))
+
+    @patch("processing.pipeline.FaceDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_face_model_loaded_when_blur_human_face_is_true(self, mock_audio, mock_face_detector_cls):
+        mock_detector_instance = MagicMock()
+        mock_detector_instance.model = MagicMock()
+        mock_detector_instance.blur_faces.side_effect = lambda f: f
+        mock_face_detector_cls.return_value = mock_detector_instance
+
+        logs = []
+        config = {
+            "input_dir": str(self.input_dir),
+            "output_dir": str(self.output_dir),
+            "blur_human_face": True,
+            "speed_multiplier": 1.0
+        }
+        pipeline = VideoPipeline(config, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_face_detector_cls.assert_called_once()
+        self.assertIsNotNone(pipeline.face_detector)
+        mock_detector_instance.reset_tracking.assert_called()
+        self.assertTrue(mock_detector_instance.blur_faces.called)
+        self.assertTrue(any("Face blur enabled" in msg for msg in logs))
+        self.assertTrue(any("Loading face detection model..." in msg for msg in logs))
+        self.assertTrue(any("Face detection model loaded" in msg for msg in logs))
+        self.assertTrue(any("Applying face blur..." in msg for msg in logs))
+        self.assertTrue(any("Face blur completed" in msg for msg in logs))
+
 if __name__ == "__main__":
     unittest.main()

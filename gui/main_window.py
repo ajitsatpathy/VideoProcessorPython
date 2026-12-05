@@ -112,8 +112,11 @@ class MainWindow(QMainWindow):
 
         # Preview Checkbox
         preview_layout = QHBoxLayout()
+        self.chk_face_blur = QCheckBox("Blur Human Face")
+        self.chk_face_blur.setChecked(app_config.get("blur_human_face", False))
         self.chk_preview = QCheckBox("Enable Video Preview")
         self.chk_preview.setChecked(app_config.get("enable_video_preview", False))
+        preview_layout.addWidget(self.chk_face_blur)
         preview_layout.addWidget(self.chk_preview)
         preview_layout.addStretch()
         settings_layout.addRow("", preview_layout)
@@ -167,6 +170,12 @@ class MainWindow(QMainWindow):
         else:
             self.radio_no_blur.setChecked(True)
 
+    def get_blur_human_face(self):
+        return self.chk_face_blur.isChecked()
+
+    def set_blur_human_face(self, val):
+        self.chk_face_blur.setChecked(bool(val))
+
     @property
     def chk_blur(self):
         class _ChkBlurAdapter:
@@ -212,6 +221,7 @@ class MainWindow(QMainWindow):
         blur_mode = self.get_blur_mode()
         app_config.set("speed_multiplier", self.spin_speed.value())
         app_config.set("blur_mode", blur_mode)
+        app_config.set("blur_human_face", self.chk_face_blur.isChecked())
         app_config.set("enable_video_preview", self.chk_preview.isChecked())
 
         if not self.chk_preview.isChecked():

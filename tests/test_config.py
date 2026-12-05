@@ -114,6 +114,27 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(disk_data["blur_mode"], 2)
         self.assertNotIn("blur_plates", disk_data)
 
+    def test_default_blur_human_face_setting(self):
+        cfg = Config(config_path=self.config_file)
+        self.assertFalse(cfg.get("blur_human_face"))
+
+    def test_load_and_save_blur_human_face(self):
+        initial_data = {
+            "blur_human_face": True
+        }
+        with open(self.config_file, "w") as f:
+            json.dump(initial_data, f)
+
+        cfg = Config(config_path=self.config_file)
+        self.assertTrue(cfg.get("blur_human_face"))
+
+        cfg.set("blur_human_face", False)
+        cfg.save()
+
+        with open(self.config_file, "r") as f:
+            disk_data = json.load(f)
+        self.assertFalse(disk_data["blur_human_face"])
+
 
 class TestMainWindowConfigInteractions(unittest.TestCase):
     @classmethod
@@ -193,6 +214,32 @@ class TestMainWindowConfigInteractions(unittest.TestCase):
         win.set_blur_mode(1)
         self.assertTrue(win.radio_no_blur.isChecked())
         self.assertEqual(win.get_blur_mode(), 1)
+
+    @patch("gui.main_window.app_config.save")
+    def test_main_window_blur_human_face_ui(self, mock_save):
+        from gui.main_window import MainWindow, app_config
+        app_config.set("blur_human_face", False)
+        win = MainWindow()
+        self.assertFalse(win.chk_face_blur.isChecked())
+        self.assertFalse(win.get_blur_human_face())
+
+        win.set_blur_human_face(True)
+        self.assertTrue(win.chk_face_blur.isChecked())
+        self.assertTrue(win.get_blur_human_face())
+
+        win.chk_face_blur.setChecked(False)
+        self.assertFalse(win.get_blur_human_face())
+        mock_save.assert_not_called()
+
+    @patch("gui.main_window.app_config.save")
+    def test_close_event_does_not_save(self, mock_save):
+        from gui.main_window import MainWindow
+        from PySide6.QtGui import QCloseEvent
+        win = MainWindow()
+        win.set_blur_human_face(True)
+        event = QCloseEvent()
+        win.closeEvent(event)
+        mock_save.assert_not_called()
 
 
 if __name__ == "__main__":
