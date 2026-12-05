@@ -25,12 +25,13 @@ class TestConfig(unittest.TestCase):
         cfg = Config(config_path=self.config_file)
         self.assertFalse(self.config_file.exists())
         self.assertEqual(cfg.get("speed_multiplier"), 4.0)
-        self.assertEqual(cfg.get("blur_plates"), True)
+        self.assertEqual(cfg.get("blur_mode"), 1)
+        self.assertEqual(cfg.get("blur_plates"), False)
 
     def test_load_existing_config(self):
         initial_data = {
             "speed_multiplier": 8.0,
-            "blur_plates": False,
+            "blur_mode": 2,
             "output_filename": "CustomOutput"
         }
         with open(self.config_file, "w") as f:
@@ -38,8 +39,31 @@ class TestConfig(unittest.TestCase):
 
         cfg = Config(config_path=self.config_file)
         self.assertEqual(cfg.get("speed_multiplier"), 8.0)
+        self.assertEqual(cfg.get("blur_mode"), 2)
         self.assertEqual(cfg.get("blur_plates"), False)
         self.assertEqual(cfg.get("output_filename"), "CustomOutput")
+
+    def test_load_existing_config_blur_mode_plate(self):
+        initial_data = {
+            "blur_mode": 3
+        }
+        with open(self.config_file, "w") as f:
+            json.dump(initial_data, f)
+
+        cfg = Config(config_path=self.config_file)
+        self.assertEqual(cfg.get("blur_mode"), 3)
+        self.assertEqual(cfg.get("blur_plates"), True)
+
+    def test_load_legacy_blur_plates_setting(self):
+        initial_data = {
+            "blur_plates": True
+        }
+        with open(self.config_file, "w") as f:
+            json.dump(initial_data, f)
+
+        cfg = Config(config_path=self.config_file)
+        self.assertEqual(cfg.get("blur_mode"), 3)
+        self.assertEqual(cfg.get("blur_plates"), True)
 
     def test_set_does_not_save_to_disk_by_default(self):
         initial_data = {
@@ -73,10 +97,13 @@ class TestConfig(unittest.TestCase):
         with open(self.config_file, "r") as f:
             disk_data = json.load(f)
         self.assertEqual(disk_data["output_filename"], "SavedOutput")
+        self.assertNotIn("blur_plates", disk_data)
+        self.assertIn("blur_mode", disk_data)
 
     def test_explicit_save(self):
         cfg = Config(config_path=self.config_file)
         cfg.set("speed_multiplier", 10.0)
+        cfg.set("blur_mode", 2)
         self.assertFalse(self.config_file.exists())
 
         cfg.save()
@@ -84,6 +111,8 @@ class TestConfig(unittest.TestCase):
         with open(self.config_file, "r") as f:
             disk_data = json.load(f)
         self.assertEqual(disk_data["speed_multiplier"], 10.0)
+        self.assertEqual(disk_data["blur_mode"], 2)
+        self.assertNotIn("blur_plates", disk_data)
 
 
 class TestMainWindowConfigInteractions(unittest.TestCase):
@@ -126,8 +155,44 @@ class TestMainWindowConfigInteractions(unittest.TestCase):
         win.start_processing()
 
         self.assertEqual(app_config.get("speed_multiplier"), 8.0)
+        self.assertEqual(app_config.get("blur_mode"), 1)
         self.assertEqual(app_config.get("blur_plates"), False)
         mock_save.assert_not_called()
+
+    def test_blur_radio_buttons_defaults_and_selection(self):
+        from gui.main_window import MainWindow, app_config
+        # Ensure default config blur_mode is 1
+        app_config.set("blur_mode", 1)
+        win = MainWindow()
+        self.assertTrue(win.radio_no_blur.isChecked())
+        self.assertFalse(win.radio_blur_vehicle.isChecked())
+        self.assertFalse(win.radio_blur_plate.isChecked())
+        self.assertEqual(win.get_blur_mode(), 1)
+
+        # Select Blur vehicle
+        win.radio_blur_vehicle.setChecked(True)
+        self.assertEqual(win.get_blur_mode(), 2)
+
+        # Select Blur number plate
+        win.radio_blur_plate.setChecked(True)
+        self.assertEqual(win.get_blur_mode(), 3)
+
+        # Select Don't blur
+        win.radio_no_blur.setChecked(True)
+        self.assertEqual(win.get_blur_mode(), 1)
+
+        # Test set_blur_mode
+        win.set_blur_mode(2)
+        self.assertTrue(win.radio_blur_vehicle.isChecked())
+        self.assertEqual(win.get_blur_mode(), 2)
+
+        win.set_blur_mode(3)
+        self.assertTrue(win.radio_blur_plate.isChecked())
+        self.assertEqual(win.get_blur_mode(), 3)
+
+        win.set_blur_mode(1)
+        self.assertTrue(win.radio_no_blur.isChecked())
+        self.assertEqual(win.get_blur_mode(), 1)
 
 
 if __name__ == "__main__":

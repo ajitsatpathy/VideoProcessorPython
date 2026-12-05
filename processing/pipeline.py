@@ -29,7 +29,11 @@ class VideoPipeline:
         output_dir.mkdir(exist_ok=True)
         
         speed = self.config.get("speed_multiplier", 4.0)
-        blur_enabled = self.config.get("blur_plates", True)
+        blur_mode = self.config.get("blur_mode")
+        if blur_mode is None:
+            blur_mode = 3 if self.config.get("blur_plates", False) else 1
+        blur_mode_str = str(blur_mode).lower().strip()
+
         preview_enabled = self.config.get("enable_video_preview", self.config.get("enable_preview", False))
         music_path = self.config.get("music_path", "")
         
@@ -46,10 +50,20 @@ class VideoPipeline:
         final_output = output_dir / f"{self.config.get('output_filename', 'Timelapse')}.mp4"
 
         # Model loading logic:
-        # If "Enable License Plate Blurring" is checked, then only load the model. Else do not load the model.
-        if blur_enabled:
+        # Load only the model based on blur_mode selection:
+        # 1) Don't blur (don't load these models)
+        # 2) Blur vehicle (use yolov8n)
+        # 3) Blur number plate (use license_plate_detector)
+        if blur_mode_str in ("2", "vehicle"):
+            self._log("Vehicle blurring is enabled. Loading vehicle detection model (yolov8n)...")
+            self.plate_detector = PlateDetector(mode="vehicle")
+            if self.plate_detector.use_yolo and self.plate_detector.model:
+                self._log("Vehicle detection model loaded successfully.")
+            else:
+                self._log("Warning: Vehicle detection model could not be loaded.")
+        elif blur_mode_str in ("3", "plate"):
             self._log("License plate blurring is enabled. Loading plate detection model...")
-            self.plate_detector = PlateDetector(enabled=True)
+            self.plate_detector = PlateDetector(mode="plate")
             if self.plate_detector.use_yolo and self.plate_detector.model:
                 self._log("License plate detection model loaded successfully.")
             elif self.plate_detector.cascade:
@@ -57,6 +71,7 @@ class VideoPipeline:
             else:
                 self._log("Warning: License plate detection model could not be loaded.")
         else:
+            self._log("Blurring is disabled. Skipping model loading.")
             self._log("License plate blurring is disabled. Skipping model loading.")
             self.plate_detector = None
 
@@ -113,7 +128,7 @@ class VideoPipeline:
                     continue
 
                 # 3. Plate Blurring
-                if blur_enabled and plate_detector:
+                if blur_mode_str not in ("1", "none", "false", "0") and plate_detector:
                     frame = plate_detector.blur_plates(frame)
 
                 # Ensure frame matches output dimensions

@@ -3,7 +3,8 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
                                QPushButton, QLabel, QFileDialog, QProgressBar, 
-                               QTextEdit, QDoubleSpinBox, QCheckBox, QGroupBox, QFormLayout)
+                               QTextEdit, QDoubleSpinBox, QCheckBox, QRadioButton,
+                               QButtonGroup, QGroupBox, QFormLayout)
 from PySide6.QtCore import QThread, Signal, Qt
 from PySide6.QtGui import QImage, QPixmap
 
@@ -76,16 +77,46 @@ class MainWindow(QMainWindow):
         self.spin_speed.setValue(app_config.get("speed_multiplier", 4.0))
         settings_layout.addRow("Speed Multiplier:", self.spin_speed)
 
-        # Checkboxes
-        checkbox_layout = QHBoxLayout()
-        self.chk_blur = QCheckBox("Enable License Plate Blurring")
-        self.chk_blur.setChecked(app_config.get("blur_plates", True))
+        # Blurring Options (3 radio buttons)
+        blur_layout = QHBoxLayout()
+        self.radio_no_blur = QRadioButton("Don't blur")
+        self.radio_blur_vehicle = QRadioButton("Blur vehicle")
+        self.radio_blur_plate = QRadioButton("Blur number plate")
+
+        self.radio_no_blur.setToolTip("Don't blur (don't load these models)")
+        self.radio_blur_vehicle.setToolTip("Blur vehicle")
+        self.radio_blur_plate.setToolTip("Blur number plate")
+
+        self.blur_group = QButtonGroup(self)
+        self.blur_group.addButton(self.radio_no_blur, 1)
+        self.blur_group.addButton(self.radio_blur_vehicle, 2)
+        self.blur_group.addButton(self.radio_blur_plate, 3)
+
+        current_blur_mode = app_config.get("blur_mode", 1)
+        if current_blur_mode is None:
+            current_blur_mode = 3 if app_config.get("blur_plates", False) else 1
+
+        mode_str = str(current_blur_mode).lower().strip()
+        if mode_str in ("2", "vehicle"):
+            self.radio_blur_vehicle.setChecked(True)
+        elif mode_str in ("3", "plate"):
+            self.radio_blur_plate.setChecked(True)
+        else:
+            self.radio_no_blur.setChecked(True)
+
+        blur_layout.addWidget(self.radio_no_blur)
+        blur_layout.addWidget(self.radio_blur_vehicle)
+        blur_layout.addWidget(self.radio_blur_plate)
+        blur_layout.addStretch()
+        settings_layout.addRow("Blurring:", blur_layout)
+
+        # Preview Checkbox
+        preview_layout = QHBoxLayout()
         self.chk_preview = QCheckBox("Enable Video Preview")
         self.chk_preview.setChecked(app_config.get("enable_video_preview", False))
-        checkbox_layout.addWidget(self.chk_blur)
-        checkbox_layout.addWidget(self.chk_preview)
-        checkbox_layout.addStretch()
-        settings_layout.addRow("", checkbox_layout)
+        preview_layout.addWidget(self.chk_preview)
+        preview_layout.addStretch()
+        settings_layout.addRow("", preview_layout)
 
         settings_group.setLayout(settings_layout)
         main_layout.addWidget(settings_group)
@@ -120,6 +151,36 @@ class MainWindow(QMainWindow):
         controls_layout.addWidget(self.btn_cancel)
         main_layout.addLayout(controls_layout)
 
+    def get_blur_mode(self):
+        if self.radio_blur_vehicle.isChecked():
+            return 2
+        elif self.radio_blur_plate.isChecked():
+            return 3
+        return 1
+
+    def set_blur_mode(self, mode):
+        mode_str = str(mode).lower().strip()
+        if mode_str in ("2", "vehicle"):
+            self.radio_blur_vehicle.setChecked(True)
+        elif mode_str in ("3", "plate"):
+            self.radio_blur_plate.setChecked(True)
+        else:
+            self.radio_no_blur.setChecked(True)
+
+    @property
+    def chk_blur(self):
+        class _ChkBlurAdapter:
+            def __init__(self, main_win):
+                self._win = main_win
+            def isChecked(self):
+                return self._win.radio_blur_plate.isChecked()
+            def setChecked(self, val):
+                if val:
+                    self._win.radio_blur_plate.setChecked(True)
+                else:
+                    self._win.radio_no_blur.setChecked(True)
+        return _ChkBlurAdapter(self)
+
     def select_input(self):
         folder = QFileDialog.getExistingDirectory(self, "Select Input Folder")
         if folder:
@@ -148,8 +209,9 @@ class MainWindow(QMainWindow):
             self.worker = None
 
         # Update config from UI
+        blur_mode = self.get_blur_mode()
         app_config.set("speed_multiplier", self.spin_speed.value())
-        app_config.set("blur_plates", self.chk_blur.isChecked())
+        app_config.set("blur_mode", blur_mode)
         app_config.set("enable_video_preview", self.chk_preview.isChecked())
 
         if not self.chk_preview.isChecked():
@@ -224,6 +286,7 @@ class MainWindow(QMainWindow):
         assets_dir = Path(__file__).resolve().parent / "assets"
         up_arrow_path = (assets_dir / "up_arrow.svg").as_posix()
         down_arrow_path = (assets_dir / "down_arrow.svg").as_posix()
+        checkmark_path = (assets_dir / "checkmark.svg").as_posix()
 
         style = """
             QWidget {
@@ -304,7 +367,56 @@ class MainWindow(QMainWindow):
                 left: 10px;
                 padding: 0 3px 0 3px;
             }
-        """.replace("__UP_ARROW_PATH__", up_arrow_path).replace("__DOWN_ARROW_PATH__", down_arrow_path)
+            QRadioButton {
+                color: #ffffff;
+                spacing: 8px;
+            }
+            QRadioButton::indicator {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;          /* Half of width/height for a perfect circle */
+                border: 1px solid #888888;   /* 1px border instead of 2px */
+                background-color: #1e1e1e;
+            }
+            QRadioButton::indicator:hover {
+                border-color: #0078D7;
+            }
+            QRadioButton::indicator:checked {
+                border: 1px solid #0078D7;   /* 1px border instead of 2px */
+                background: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5,
+                    stop: 0.0 #ffffff,
+                    stop: 0.45 #ffffff,
+                    stop: 0.50 #1e1e1e,      /* Prevents bleeding by keeping the background dark */
+                    stop: 1.0 #1e1e1e);
+            }
+            QRadioButton::indicator:disabled {
+                border-color: #555555;
+                background-color: #2b2b2b;
+            }
+            QCheckBox {
+                color: #ffffff;
+                spacing: 8px;
+            }
+            QCheckBox::indicator {
+                width: 16px;
+                height: 16px;
+                border-radius: 3px;
+                border: 1px solid #888888;
+                background-color: #1e1e1e;
+            }
+            QCheckBox::indicator:hover {
+                border-color: #0078D7;
+            }
+            QCheckBox::indicator:checked {
+                border: 1px solid #0078D7;
+                background-color: #0078D7;
+                image: url("__CHECKMARK_PATH__");
+            }
+            QCheckBox::indicator:disabled {
+                border-color: #555555;
+                background-color: #2b2b2b;
+            }
+        """.replace("__UP_ARROW_PATH__", up_arrow_path).replace("__DOWN_ARROW_PATH__", down_arrow_path).replace("__CHECKMARK_PATH__", checkmark_path)
 
         self.setStyleSheet(style)
 

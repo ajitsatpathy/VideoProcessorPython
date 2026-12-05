@@ -59,20 +59,19 @@ class TestPlateDetector(unittest.TestCase):
             "License plate region was not blurred."
         )
 
-    def test_vehicle_model_does_not_blur_whole_vehicle(self):
+    def test_vehicle_model_blurs_vehicle(self):
         """
-        Verifies that when a general vehicle model (COCO) is used, the whole
-        vehicle bounding box is NOT blurred.
+        Verifies that when mode="vehicle" (using yolov8n), the vehicle bounding box IS blurred.
         """
-        detector = PlateDetector("models/yolo/yolov8n.pt")
+        detector = PlateDetector(mode="vehicle")
         self.assertFalse(detector.is_plate_model)
+        self.assertEqual(detector.mode, "vehicle")
 
         frame = np.ones((500, 500, 3), dtype=np.uint8) * 100
-        # Simulated car area with no plate
-        cv2.rectangle(frame, (100, 100), (400, 400), (50, 150, 50), -1)
-        car_body_before = frame[120:180, 120:180].copy()
+        # Draw vehicle with non-uniform texture/text
+        cv2.putText(frame, "VEHICLE TEXTURE", (150, 250), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 0, 0), 3)
+        vehicle_body_before = frame[100:400, 100:400].copy()
 
-        # Mock YOLO model to return a 'car' bounding box spanning [100, 100, 400, 400]
         mock_box = MagicMock()
         mock_box.xyxy = [np.array([100, 100, 400, 400])]
         mock_box.cls = [2]  # COCO class 2 = car
@@ -84,12 +83,22 @@ class TestPlateDetector(unittest.TestCase):
         with patch.object(detector, "model", return_value=[mock_result]):
             blurred_frame = detector.blur_plates(frame)
 
-        # Whole vehicle should NOT be blurred
-        car_body_after = blurred_frame[120:180, 120:180]
-        self.assertTrue(
-            np.array_equal(car_body_before, car_body_after),
-            "Vehicle bounding box was blurred when using vehicle detector!"
+        vehicle_body_after = blurred_frame[100:400, 100:400]
+        # Bounding box of vehicle must be blurred
+        self.assertFalse(
+            np.array_equal(vehicle_body_before, vehicle_body_after),
+            "Vehicle bounding box was NOT blurred in vehicle mode!"
         )
+
+    def test_none_mode_does_not_blur_and_loads_no_model(self):
+        detector = PlateDetector(mode="none")
+        self.assertFalse(detector.enabled)
+        self.assertIsNone(detector.model)
+        self.assertEqual(detector.mode, "none")
+
+        frame = np.ones((100, 100, 3), dtype=np.uint8) * 200
+        result = detector.blur_plates(frame)
+        self.assertTrue(np.array_equal(frame, result))
 
     def test_locate_plates_in_vehicle_roi(self):
         detector = PlateDetector("models/yolo/yolov8n.pt")

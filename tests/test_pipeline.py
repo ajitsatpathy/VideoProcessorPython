@@ -48,8 +48,57 @@ class TestVideoPipelineModelLoading(unittest.TestCase):
         result = pipeline.run()
 
         self.assertTrue(result)
-        # Verify PlateDetector was initialized with enabled=True
-        mock_plate_detector_cls.assert_called_once_with(enabled=True)
+        mock_plate_detector_cls.assert_called_once_with(mode="plate")
+        self.assertIsNotNone(pipeline.plate_detector)
+        self.assertTrue(any("License plate blurring is enabled" in msg for msg in logs))
+        self.assertTrue(any("loaded successfully" in msg for msg in logs))
+
+    @patch("processing.pipeline.PlateDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_model_loaded_when_blur_mode_is_vehicle(self, mock_audio, mock_plate_detector_cls):
+        mock_detector_instance = MagicMock()
+        mock_detector_instance.use_yolo = True
+        mock_detector_instance.model = MagicMock()
+        mock_detector_instance.blur_plates.side_effect = lambda f: f
+        mock_plate_detector_cls.return_value = mock_detector_instance
+
+        logs = []
+        config = {
+            "input_dir": str(self.input_dir),
+            "output_dir": str(self.output_dir),
+            "blur_mode": "vehicle",
+            "speed_multiplier": 1.0
+        }
+        pipeline = VideoPipeline(config, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_plate_detector_cls.assert_called_once_with(mode="vehicle")
+        self.assertIsNotNone(pipeline.plate_detector)
+        self.assertTrue(any("Vehicle blurring is enabled" in msg for msg in logs))
+        self.assertTrue(any("loaded successfully" in msg for msg in logs))
+
+    @patch("processing.pipeline.PlateDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_model_loaded_when_blur_mode_is_plate(self, mock_audio, mock_plate_detector_cls):
+        mock_detector_instance = MagicMock()
+        mock_detector_instance.use_yolo = True
+        mock_detector_instance.model = MagicMock()
+        mock_detector_instance.blur_plates.side_effect = lambda f: f
+        mock_plate_detector_cls.return_value = mock_detector_instance
+
+        logs = []
+        config = {
+            "input_dir": str(self.input_dir),
+            "output_dir": str(self.output_dir),
+            "blur_mode": "plate",
+            "speed_multiplier": 1.0
+        }
+        pipeline = VideoPipeline(config, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_plate_detector_cls.assert_called_once_with(mode="plate")
         self.assertIsNotNone(pipeline.plate_detector)
         self.assertTrue(any("License plate blurring is enabled" in msg for msg in logs))
         self.assertTrue(any("loaded successfully" in msg for msg in logs))
@@ -71,7 +120,93 @@ class TestVideoPipelineModelLoading(unittest.TestCase):
         # Verify PlateDetector was NEVER instantiated
         mock_plate_detector_cls.assert_not_called()
         self.assertIsNone(pipeline.plate_detector)
-        self.assertTrue(any("License plate blurring is disabled. Skipping model loading." in msg for msg in logs))
+        self.assertTrue(any("Skipping model loading." in msg for msg in logs))
+
+    @patch("processing.pipeline.PlateDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_model_not_loaded_when_blur_mode_is_none(self, mock_audio, mock_plate_detector_cls):
+        logs = []
+        config = {
+            "input_dir": str(self.input_dir),
+            "output_dir": str(self.output_dir),
+            "blur_mode": "none",
+            "speed_multiplier": 1.0
+        }
+        pipeline = VideoPipeline(config, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_plate_detector_cls.assert_not_called()
+        self.assertIsNone(pipeline.plate_detector)
+        self.assertTrue(any("Blurring is disabled. Skipping model loading." in msg for msg in logs))
+
+    @patch("processing.pipeline.PlateDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_model_not_loaded_when_blur_mode_is_1(self, mock_audio, mock_plate_detector_cls):
+        logs = []
+        config = {
+            "input_dir": str(self.input_dir),
+            "output_dir": str(self.output_dir),
+            "blur_mode": 1,
+            "speed_multiplier": 1.0
+        }
+        pipeline = VideoPipeline(config, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_plate_detector_cls.assert_not_called()
+        self.assertIsNone(pipeline.plate_detector)
+        self.assertTrue(any("Blurring is disabled. Skipping model loading." in msg for msg in logs))
+
+    @patch("processing.pipeline.PlateDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_model_loaded_when_blur_mode_is_2(self, mock_audio, mock_plate_detector_cls):
+        mock_detector_instance = MagicMock()
+        mock_detector_instance.use_yolo = True
+        mock_detector_instance.model = MagicMock()
+        mock_detector_instance.blur_plates.side_effect = lambda f: f
+        mock_plate_detector_cls.return_value = mock_detector_instance
+
+        logs = []
+        config = {
+            "input_dir": str(self.input_dir),
+            "output_dir": str(self.output_dir),
+            "blur_mode": 2,
+            "speed_multiplier": 1.0
+        }
+        pipeline = VideoPipeline(config, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_plate_detector_cls.assert_called_once_with(mode="vehicle")
+        self.assertIsNotNone(pipeline.plate_detector)
+        self.assertTrue(any("Vehicle blurring is enabled" in msg for msg in logs))
+        self.assertTrue(any("loaded successfully" in msg for msg in logs))
+
+    @patch("processing.pipeline.PlateDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_model_loaded_when_blur_mode_is_3(self, mock_audio, mock_plate_detector_cls):
+        mock_detector_instance = MagicMock()
+        mock_detector_instance.use_yolo = True
+        mock_detector_instance.model = MagicMock()
+        mock_detector_instance.blur_plates.side_effect = lambda f: f
+        mock_plate_detector_cls.return_value = mock_detector_instance
+
+        logs = []
+        config = {
+            "input_dir": str(self.input_dir),
+            "output_dir": str(self.output_dir),
+            "blur_mode": 3,
+            "speed_multiplier": 1.0
+        }
+        pipeline = VideoPipeline(config, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_plate_detector_cls.assert_called_once_with(mode="plate")
+        self.assertIsNotNone(pipeline.plate_detector)
+        self.assertTrue(any("License plate blurring is enabled" in msg for msg in logs))
+        self.assertTrue(any("loaded successfully" in msg for msg in logs))
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,12 +25,33 @@ REMOTE_PLATE_MODEL_URL = (
 
 class PlateDetector:
 
-    def __init__(self, model_path=None, enabled=True):
-        self.enabled = bool(enabled)
+    def __init__(self, model_path=None, enabled=True, mode=None):
+        # Determine mode: "none" (1), "vehicle" (2), or "plate" (3)
+        if mode is not None:
+            mode_str = str(mode).lower().strip()
+            if mode_str in ("2", "vehicle"):
+                self.mode = "vehicle"
+            elif mode_str in ("3", "plate"):
+                self.mode = "plate"
+            elif mode_str in ("1", "none"):
+                self.mode = "none"
+            else:
+                self.mode = mode_str
+        elif not enabled:
+            self.mode = "none"
+        elif model_path:
+            if "yolov8n" in str(model_path).lower():
+                self.mode = "vehicle"
+            else:
+                self.mode = "plate"
+        else:
+            self.mode = "plate" if enabled else "none"
+
+        self.enabled = bool(enabled and self.mode != "none")
         self.model_path = model_path
         self.use_yolo = False
         self.model = None
-        self.is_plate_model = False
+        self.is_plate_model = (self.mode == "plate")
         self.plate_classes = []
         self.vehicle_classes = []
         self.cascade = None
@@ -38,13 +59,29 @@ class PlateDetector:
         if self.enabled:
             self.load_model(model_path)
         else:
-            logger.info("License plate blurring is disabled; model will not be loaded.")
+            logger.info("Blurring is disabled; model will not be loaded.")
 
     def load_model(self, model_path=None):
         """
-        Loads the plate detection model (YOLO license plate / vehicle detector, or Haar Cascade fallback).
-        Only executed if license plate blurring is enabled.
+        Loads the selected model based on mode:
+        - "vehicle": loads yolov8n.pt ONLY.
+        - "plate": loads license_plate_detector.pt ONLY (with Haar cascade fallback if YOLO unavailable).
+        - "none": loads nothing.
         """
+        if model_path is not None:
+            self.enabled = True
+            self.model_path = model_path
+            if "yolov8n" in str(model_path).lower():
+                self.mode = "vehicle"
+                self.is_plate_model = False
+            else:
+                self.mode = "plate"
+                self.is_plate_model = True
+
+        if not self.enabled or self.mode == "none":
+            logger.info("Blurring is disabled; model will not be loaded.")
+            return
+
         path_to_resolve = model_path if model_path is not None else self.model_path
         resolved_model_path = self._resolve_model_path(path_to_resolve)
 
@@ -56,60 +93,61 @@ class PlateDetector:
                 self._configure_model_classes()
                 logger.info(
                     f"YOLO model loaded from {resolved_model_path} "
-                    f"(is_plate_model={self.is_plate_model})"
+                    f"(mode={self.mode}, is_plate_model={self.is_plate_model})"
                 )
             except Exception as e:
                 logger.warning(f"Failed to load YOLO model: {e}. Falling back to secondary detection methods.")
 
-        if not self.use_yolo:
+        if not self.use_yolo and self.mode == "plate":
             self._init_cascade()
 
     def _resolve_model_path(self, model_path=None):
         """
-        Determines the appropriate YOLO model path.
-        Prioritizes dedicated license plate models, auto-downloading if missing,
-        and falls back to standard vehicle model or specified path.
+        Resolves the appropriate model path for the current mode:
+        - Mode 'vehicle': resolves exclusively to FALLBACK_COCO_MODEL_PATH (yolov8n.pt).
+        - Mode 'plate': resolves exclusively to dedicated license plate detector.
         """
         if model_path:
             return model_path
 
-        candidates = [
-            DEFAULT_PLATE_MODEL_PATH,
-            "models/yolo/plate.pt",
-        ]
-        for candidate in candidates:
-            if os.path.exists(candidate):
-                return candidate
-
-        # Attempt to auto-download dedicated license plate model
-        try:
-            os.makedirs(os.path.dirname(DEFAULT_PLATE_MODEL_PATH), exist_ok=True)
-            logger.info(f"Downloading license plate detection model to {DEFAULT_PLATE_MODEL_PATH}...")
-            req = urllib.request.Request(
-                REMOTE_PLATE_MODEL_URL,
-                headers={"User-Agent": "Mozilla/5.0"}
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = resp.read()
-            with open(DEFAULT_PLATE_MODEL_PATH, "wb") as f:
-                f.write(data)
-            logger.info("License plate detection model downloaded successfully.")
-            return DEFAULT_PLATE_MODEL_PATH
-        except Exception as e:
-            logger.warning(f"Failed to auto-download license plate model: {e}. Checking fallback models.")
-
-        if os.path.exists(FALLBACK_COCO_MODEL_PATH):
+        if self.mode == "vehicle":
             return FALLBACK_COCO_MODEL_PATH
 
-        return DEFAULT_PLATE_MODEL_PATH
+        if self.mode == "plate":
+            candidates = [
+                DEFAULT_PLATE_MODEL_PATH,
+                "models/yolo/plate.pt",
+            ]
+            for candidate in candidates:
+                if os.path.exists(candidate):
+                    return candidate
+
+            # Attempt to auto-download dedicated license plate model
+            try:
+                os.makedirs(os.path.dirname(DEFAULT_PLATE_MODEL_PATH), exist_ok=True)
+                logger.info(f"Downloading license plate detection model to {DEFAULT_PLATE_MODEL_PATH}...")
+                req = urllib.request.Request(
+                    REMOTE_PLATE_MODEL_URL,
+                    headers={"User-Agent": "Mozilla/5.0"}
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = resp.read()
+                with open(DEFAULT_PLATE_MODEL_PATH, "wb") as f:
+                    f.write(data)
+                logger.info("License plate detection model downloaded successfully.")
+                return DEFAULT_PLATE_MODEL_PATH
+            except Exception as e:
+                logger.warning(f"Failed to auto-download license plate model: {e}.")
+                return DEFAULT_PLATE_MODEL_PATH
+
+        return None
 
     def _configure_model_classes(self):
         """
-        Inspects model classes to determine whether it detects license plates directly
-        or vehicles (requiring plate localization within the vehicle region).
+        Inspects model classes to configure plate or vehicle detection classes.
         """
         if not self.model or not hasattr(self.model, "names") or not self.model.names:
-            self.is_plate_model = True
+            self.is_plate_model = (self.mode == "plate")
             return
 
         names = self.model.names
@@ -126,14 +164,20 @@ class PlateDetector:
             if any(kw in str(name).lower() for kw in vehicle_keywords)
         ]
 
-        if self.plate_classes:
+        if self.mode == "plate":
             self.is_plate_model = True
-        elif len(names) == 1 and not self.vehicle_classes:
-            # Single-class model is typically a custom license plate detector
-            self.is_plate_model = True
-            self.plate_classes = list(names.keys())
-        else:
+            if not self.plate_classes and len(names) == 1:
+                self.plate_classes = list(names.keys())
+        elif self.mode == "vehicle":
             self.is_plate_model = False
+        else:
+            if self.plate_classes:
+                self.is_plate_model = True
+            elif len(names) == 1 and not self.vehicle_classes:
+                self.is_plate_model = True
+                self.plate_classes = list(names.keys())
+            else:
+                self.is_plate_model = False
 
     def _init_cascade(self):
         # Fallback to OpenCV Haar Cascade for Russian plates if available
@@ -153,11 +197,10 @@ class PlateDetector:
 
     def blur_plates(self, frame):
         """
-        Detects and blurs only license plates in the given frame.
-        Ensures the complete vehicle is never blurred.
+        Detects and blurs vehicles or license plates in the given frame depending on self.mode.
         Bypasses processing if blurring is disabled.
         """
-        if not self.enabled:
+        if not self.enabled or self.mode == "none":
             return frame
 
         if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
@@ -173,8 +216,22 @@ class PlateDetector:
                     if boxes is None or len(boxes) == 0:
                         continue
 
-                    if self.is_plate_model:
-                        # Model is a dedicated license plate detector: boxes are plates
+                    if self.mode == "vehicle":
+                        # Mode 2: Blur vehicle (use yolov8n)
+                        for box in boxes:
+                            cls_id = int(box.cls[0]) if box.cls is not None else 0
+                            conf = float(box.conf[0]) if box.conf is not None else 1.0
+                            if conf < 0.25:
+                                continue
+                            if not self.vehicle_classes or cls_id in self.vehicle_classes:
+                                vx1, vy1, vx2, vy2 = map(int, box.xyxy[0])
+                                h, w = frame.shape[:2]
+                                vx1, vy1 = max(0, vx1), max(0, vy1)
+                                vx2, vy2 = min(w, vx2), min(h, vy2)
+                                if vx2 > vx1 and vy2 > vy1:
+                                    self._apply_blur(frame, vx1, vy1, vx2, vy2)
+                    elif self.mode == "plate":
+                        # Mode 3: Blur number plate (use license_plate_detector)
                         for box in boxes:
                             cls_id = int(box.cls[0]) if box.cls is not None else 0
                             conf = float(box.conf[0]) if box.conf is not None else 1.0
@@ -182,34 +239,17 @@ class PlateDetector:
                                 continue
                             if not self.plate_classes or cls_id in self.plate_classes:
                                 x1, y1, x2, y2 = map(int, box.xyxy[0])
-                                self._apply_blur(frame, x1, y1, x2, y2)
-                                plates_detected = True
-                    else:
-                        # Model is a vehicle detector (e.g., COCO): boxes are vehicles.
-                        # NEVER blur the whole vehicle. Locate plate within vehicle ROI.
-                        for box in boxes:
-                            cls_id = int(box.cls[0]) if box.cls is not None else 0
-                            conf = float(box.conf[0]) if box.conf is not None else 1.0
-                            if conf < 0.35:
-                                continue
-                            if not self.vehicle_classes or cls_id in self.vehicle_classes:
-                                vx1, vy1, vx2, vy2 = map(int, box.xyxy[0])
                                 h, w = frame.shape[:2]
-                                vx1, vy1 = max(0, vx1), max(0, vy1)
-                                vx2, vy2 = min(w, vx2), min(h, vy2)
-                                if vx2 <= vx1 or vy2 <= vy1:
-                                    continue
-
-                                vehicle_roi = frame[vy1:vy2, vx1:vx2]
-                                plate_coords = self._locate_plates_in_vehicle_roi(vehicle_roi)
-                                for px1, py1, px2, py2 in plate_coords:
-                                    self._apply_blur(frame, vx1 + px1, vy1 + py1, vx1 + px2, vy1 + py2)
+                                x1, y1 = max(0, x1), max(0, y1)
+                                x2, y2 = min(w, x2), min(h, y2)
+                                if x2 > x1 and y2 > y1:
+                                    self._apply_blur(frame, x1, y1, x2, y2)
                                     plates_detected = True
             except Exception as e:
-                logger.warning(f"Error during YOLO plate detection: {e}")
+                logger.warning(f"Error during YOLO blur detection: {e}")
 
-        # Secondary fallback: Haar Cascade if available and YOLO didn't detect plates
-        if not plates_detected and self.cascade:
+        # Secondary fallback: Haar Cascade if in plate mode and YOLO didn't detect plates
+        if self.mode == "plate" and not plates_detected and self.cascade:
             try:
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                 plates = self.cascade.detectMultiScale(
@@ -221,6 +261,10 @@ class PlateDetector:
                 logger.warning(f"Haar Cascade detection error: {e}")
 
         return frame
+
+    def blur(self, frame):
+        """Convenience alias for blur_plates."""
+        return self.blur_plates(frame)
 
     def _locate_plates_in_vehicle_roi(self, vehicle_roi):
         """

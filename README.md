@@ -5,7 +5,10 @@ A professional desktop application for processing dashcam videos. Merges multipl
 ## Features
 - **Batch Processing:** Handles 100+ videos, merging them sequentially.
 - **Stationary Segment Removal:** Uses OpenCV frame differencing to detect when the car is stopped (e.g., at traffic lights) and cuts/speeds up those segments.
-- **License Plate Blurring:** Integrates YOLOv8 and Haar Cascades for dynamic privacy blurring.
+- **Privacy Blurring Options (`blur_mode: 1, 2, or 3`):**
+  - **1 (Don't blur):** Default setting; skips loading any detection models into memory.
+  - **2 (Blur vehicle):** Detects and blurs vehicles using YOLOv8n (`models/yolo/yolov8n.pt`).
+  - **3 (Blur number plate):** Detects and blurs license plates using `license_plate_detector.pt` (with Haar Cascade fallback).
 - **Time-Lapse Generation:** Configurable speed multipliers (2x, 4x, etc.).
 - **Audio Processing:** Adds background music (looping/trimming automatically).
 - **GUI:** Modern PySide6 interface with real-time logging and preview.
@@ -40,5 +43,7 @@ A professional desktop application for processing dashcam videos. Merges multipl
 4. Click **Start Processing**.
 
 ## Notes
-- First run will automatically download standard YOLOv8 weights and dedicated license plate detection weights (`license_plate_detector.pt`) to the `models/yolo` directory.
-- License plate blurring isolates and blurs only number plates without blurring the complete vehicle. You can also place custom fine-tuned weights at `models/yolo/license_plate_detector.pt` or `models/yolo/plate.pt`.
+- Depending on the selected blurring option, only the required model is loaded into memory:
+  - If **Don't blur** is selected, no AI models are loaded.
+  - If **Blur vehicle** is selected, only `models/yolo/yolov8n.pt` is loaded.
+  - If **Blur number plate** is selected, only `models/yolo/license_plate_detector.pt` is loaded (with Haar Cascade fallback). Custom fine-tuned weights can also be placed at `models/yolo/license_plate_detector.pt` or `models/yolo/plate.pt`.
