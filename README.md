@@ -245,6 +245,8 @@ Configuration values are defined in `config.json` and loaded into memory via `ut
 
 ```json
 {
+    "mode": "gui",
+    "service_interval_seconds": 0,
     "input_dir": "C:/workspacepython/Videos",
     "output_dir": "output",
     "output_filename": "Timelapse_output",
@@ -264,6 +266,8 @@ Configuration values are defined in `config.json` and loaded into memory via `ut
 
 | Setting Key | Type | Default | Valid Values | Description | Performance Impact |
 | :--- | :---: | :---: | :--- | :--- | :--- |
+| `mode` | `str` | `"gui"` | `"gui"`, `"service"`, `"headless"` | Execution mode: desktop UI or headless background service. | Running in `"service"` mode bypasses Qt UI allocation and video preview overhead. |
+| `service_interval_seconds` | `int` | `0` | $\ge 0$ | Polling interval for continuous service runs (`0` for run-once batch). | Zero overhead during idle sleep periods. |
 | `input_dir` | `str` | `""` | Absolute or relative folder path | Path containing source video files. | I/O dependent. |
 | `output_dir` | `str` | `"output"` | Valid directory path | Destination folder for merged output video. | Minimal. |
 | `output_filename`| `str` | `"Timelapse_output"`| String filename without `.mp4` | Name given to the final rendered time-lapse. | None. |
@@ -565,10 +569,37 @@ pip install -r requirements.txt
 
 ### 2. Running the Application
 
+VideoProcessor supports dual execution modes: **Desktop GUI** and **Headless Service**.
+
+#### Mode 1: Desktop GUI
+Launch the visual user interface (default):
 ```bash
-# Direct run via python
+# Direct run (when mode is "gui" in config.json)
 python main.py
+
+# Explicit GUI flag (overrides config.json)
+python main.py --gui
 ```
+
+#### Mode 2: Headless Service / Background Job
+Run the processing engine headlessly without allocating PySide6 / Qt resources:
+```bash
+# Run as a service via CLI flag (overrides config.json)
+python main.py --service
+
+# Run as a service with a custom polling interval (in seconds)
+python main.py --service --interval 60
+
+# Run with a custom config file
+python main.py --service --config path/to/my_config.json
+```
+
+> **Switching via `config.json`:**  
+> You can switch the application mode without using CLI flags by editing `config.json`:
+> - `"mode": "gui"` $\rightarrow$ starts the GUI.
+> - `"mode": "service"` $\rightarrow$ runs headlessly as a service/batch processor.
+> - `"service_interval_seconds": 0` $\rightarrow$ runs once over input videos and exits (ideal for Windows Task Scheduler / Cron).
+> - `"service_interval_seconds": 30` $\rightarrow$ continuously polls the input directory every 30 seconds.
 
 ### 3. Running the Test Suite
 The project uses Python's standard `unittest` framework with 100% offline-executable mocks:

@@ -1,5 +1,7 @@
 {
-    "input_dir": "C:/workspacepython/Videos",
+    "mode": "gui",
+    "service_interval_seconds": 0,
+    "input_dir": "C:\\workspacepython\\Videos\\test num plate",
     "output_dir": "output",
     "output_filename": "Timelapse_output",
     "speed_multiplier": 3.0,

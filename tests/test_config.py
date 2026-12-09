@@ -135,6 +135,63 @@ class TestConfig(unittest.TestCase):
             disk_data = json.load(f)
         self.assertFalse(disk_data["blur_human_face"])
 
+    def test_default_mode_and_service_interval(self):
+        cfg = Config(config_path=self.config_file)
+        self.assertEqual(cfg.get("mode"), "gui")
+        self.assertEqual(cfg.get("execution_mode"), "gui")
+        self.assertEqual(cfg.get("service_interval_seconds"), 0)
+
+    def test_load_and_save_mode(self):
+        initial_data = {
+            "mode": "service",
+            "service_interval_seconds": 30
+        }
+        with open(self.config_file, "w") as f:
+            json.dump(initial_data, f)
+
+        cfg = Config(config_path=self.config_file)
+        self.assertEqual(cfg.get("mode"), "service")
+        self.assertEqual(cfg.get("execution_mode"), "service")
+        self.assertEqual(cfg.get("service_interval_seconds"), 30)
+
+        cfg.set("mode", "gui")
+        cfg.save()
+
+        with open(self.config_file, "r") as f:
+            disk_data = json.load(f)
+        self.assertEqual(disk_data["mode"], "gui")
+
+    def test_mode_normalization(self):
+        cfg = Config(config_path=self.config_file)
+        for val in ["headless", "SERVICE", " daemon ", "cli", "background"]:
+            cfg.set("mode", val)
+            self.assertEqual(cfg.get("mode"), "service")
+
+        for val in ["gui", "unknown", "", None]:
+            cfg.set("mode", val)
+            self.assertEqual(cfg.get("mode"), "gui")
+
+    def test_service_interval_normalization(self):
+        cfg = Config(config_path=self.config_file)
+        cfg.set("service_interval_seconds", "45")
+        self.assertEqual(cfg.get("service_interval_seconds"), 45)
+
+        cfg.set("service_interval_seconds", -10)
+        self.assertEqual(cfg.get("service_interval_seconds"), 0)
+
+        cfg.set("service_interval_seconds", "invalid")
+        self.assertEqual(cfg.get("service_interval_seconds"), 0)
+
+    def test_load_execution_mode_alias(self):
+        initial_data = {
+            "execution_mode": "service"
+        }
+        with open(self.config_file, "w") as f:
+            json.dump(initial_data, f)
+
+        cfg = Config(config_path=self.config_file)
+        self.assertEqual(cfg.get("mode"), "service")
+
 
 class TestMainWindowConfigInteractions(unittest.TestCase):
     @classmethod
