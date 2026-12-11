@@ -2,6 +2,7 @@ import cv2
 import os
 from pathlib import Path
 from utils.logger import logger
+from utils.platform_utils import create_video_writer
 from processing.motion_detector import MotionDetector
 from processing.plate_detector import PlateDetector
 from processing.face_detector import FaceDetector
@@ -26,9 +27,18 @@ class VideoPipeline:
         self.is_cancelled = True
 
     def run(self):
-        input_dir = Path(self.config.get("input_dir"))
-        output_dir = Path(self.config.get("output_dir"))
-        output_dir.mkdir(exist_ok=True)
+        input_dir_val = self.config.get("input_dir")
+        if not input_dir_val:
+            self._log("Error: No input directory specified.")
+            return False
+
+        input_dir = Path(os.path.expanduser(str(input_dir_val)))
+        if not input_dir.exists() or not input_dir.is_dir():
+            self._log(f"Error: Input directory does not exist or is not a directory: {input_dir}")
+            return False
+
+        output_dir = Path(os.path.expanduser(str(self.config.get("output_dir", "output"))))
+        output_dir.mkdir(parents=True, exist_ok=True)
         
         speed = self.config.get("speed_multiplier", 4.0)
         blur_mode = self.config.get("blur_mode")
@@ -37,10 +47,15 @@ class VideoPipeline:
         blur_mode_str = str(blur_mode).lower().strip()
 
         preview_enabled = self.config.get("enable_video_preview", self.config.get("enable_preview", False))
-        music_path = self.config.get("music_path", "")
+        music_path_val = self.config.get("music_path", "")
+        music_path = Path(os.path.expanduser(str(music_path_val))) if music_path_val else None
         
-        valid_exts = ['.mp4', '.mov', '.avi', '.mkv']
-        videos = sorted([f for f in input_dir.iterdir() if f.suffix.lower() in valid_exts])
+        valid_exts = ['.mp4', '.mov', '.avi', '.mkv', '.m4v']
+        # Filter out hidden files and macOS AppleDouble metadata files (e.g. ._*.mp4, .DS_Store)
+        videos = sorted([
+            f for f in input_dir.iterdir()
+            if not f.name.startswith('.') and f.suffix.lower() in valid_exts
+        ])
         
         if not videos:
             self._log("No valid video files found in the input directory.")
@@ -58,14 +73,24 @@ class VideoPipeline:
         # 3) Blur number plate (use license_plate_detector)
         if blur_mode_str in ("2", "vehicle"):
             self._log("Vehicle blurring is enabled. Loading vehicle detection model (yolov8n)...")
-            self.plate_detector = PlateDetector(mode="vehicle")
+            plate_kwargs = {"mode": "vehicle"}
+            if hasattr(self.config, "__contains__") and "enable_gpu" in self.config:
+                plate_kwargs["enable_gpu"] = self.config["enable_gpu"]
+            elif hasattr(self.config, "get") and self.config.get("enable_gpu") is not None:
+                plate_kwargs["enable_gpu"] = self.config.get("enable_gpu")
+            self.plate_detector = PlateDetector(**plate_kwargs)
             if self.plate_detector.use_yolo and self.plate_detector.model:
                 self._log("Vehicle detection model loaded successfully.")
             else:
                 self._log("Warning: Vehicle detection model could not be loaded.")
         elif blur_mode_str in ("3", "plate"):
             self._log("License plate blurring is enabled. Loading plate detection model...")
-            self.plate_detector = PlateDetector(mode="plate")
+            plate_kwargs = {"mode": "plate"}
+            if hasattr(self.config, "__contains__") and "enable_gpu" in self.config:
+                plate_kwargs["enable_gpu"] = self.config["enable_gpu"]
+            elif hasattr(self.config, "get") and self.config.get("enable_gpu") is not None:
+                plate_kwargs["enable_gpu"] = self.config.get("enable_gpu")
+            self.plate_detector = PlateDetector(**plate_kwargs)
             if self.plate_detector.use_yolo and self.plate_detector.model:
                 self._log("License plate detection model loaded successfully.")
             elif self.plate_detector.cascade:
@@ -103,16 +128,33 @@ class VideoPipeline:
 
         face_detector = self.face_detector
         
-        # Read first video to get properties
-        cap = cv2.VideoCapture(str(videos[0]))
-        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        cap.release()
+        # Read first readable video to probe frame dimensions and framerate
+        width, height, fps = 0, 0, 30.0
+        for v in videos:
+            cap = cv2.VideoCapture(str(v))
+            if cap.isOpened():
+                w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                f = cap.get(cv2.CAP_PROP_FPS)
+                cap.release()
+                if w > 0 and h > 0:
+                    width, height = w, h
+                    fps = float(f) if f and f > 0 else 30.0
+                    break
+            else:
+                cap.release()
 
-        # Output writer (using mp4v for basic MP4 encoding, H264 via FFmpeg is better but this works for OpenCV)
-        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-        out = cv2.VideoWriter(str(temp_output), fourcc, fps, (width, height))
+        if width <= 0 or height <= 0:
+            self._log("Error: Could not read video dimensions from input video files.")
+            return False
+
+        # Output writer with platform-optimized fourcc codec (avc1 on macOS, mp4v on Windows/Linux)
+        try:
+            out, active_codec = create_video_writer(temp_output, fps, width, height)
+            self._log(f"Video writer initialized using codec '{active_codec}'.")
+        except Exception as e:
+            self._log(f"Error initializing VideoWriter: {e}")
+            return False
 
         total_videos = len(videos)
         frame_skip = int(speed) if speed >= 1 else 1
@@ -197,11 +239,11 @@ class VideoPipeline:
             return False
 
         # Post-Processing: Audio Overlay
-        if music_path and Path(music_path).exists():
+        if music_path and music_path.exists():
             self._log("Starting audio mixing phase...")
             success = AudioProcessor.add_background_music(
                 str(temp_output), 
-                music_path, 
+                str(music_path), 
                 str(final_output),
                 volume=self.config.get("music_volume", 0.5)
             )
@@ -209,16 +251,12 @@ class VideoPipeline:
                 os.remove(temp_output)
             elif not success:
                 self._log("Warning: Audio mixing failed. Preserving video without background music.")
-                if final_output.exists():
-                    os.remove(final_output)
                 if temp_output.exists():
-                    os.rename(temp_output, final_output)
+                    os.replace(temp_output, final_output)
         else:
             self._log("No valid music path provided. Renaming temp file to final output.")
-            if final_output.exists():
-                os.remove(final_output)
             if temp_output.exists():
-                os.rename(temp_output, final_output)
+                os.replace(temp_output, final_output)
 
         self._log("Processing completed successfully.")
         return True

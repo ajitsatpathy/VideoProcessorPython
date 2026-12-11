@@ -131,4 +131,32 @@ class Config:
         if auto_save:
             self.save()
 
+    def __contains__(self, key):
+        if key in ("blur_plates", "execution_mode"):
+            return True
+        return key in self.settings
+
+    def __getitem__(self, key):
+        if key not in self:
+            raise KeyError(key)
+        return self.get(key)
+
+    def __setitem__(self, key, value):
+        self.set(key, value)
+
+    def __iter__(self):
+        return iter(self.settings)
+
+    def __len__(self):
+        return len(self.settings)
+
+    def keys(self):
+        return self.settings.keys()
+
+    def values(self):
+        return self.settings.values()
+
+    def items(self):
+        return self.settings.items()
+
 app_config = Config()

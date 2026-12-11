@@ -32,6 +32,8 @@ class ServiceRunner:
             signal.signal(signal.SIGINT, self._handle_signal)
             if hasattr(signal, "SIGTERM"):
                 signal.signal(signal.SIGTERM, self._handle_signal)
+            if hasattr(signal, "SIGHUP"):
+                signal.signal(signal.SIGHUP, self._handle_signal)
         except (ValueError, AttributeError):
             # Raised if not running in the main thread or environment does not support signals
             pass

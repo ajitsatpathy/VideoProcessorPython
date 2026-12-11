@@ -1,11 +1,23 @@
 import os
+import ssl
 import urllib.request
 from pathlib import Path
 from typing import Optional, List, Tuple, Dict
 import numpy as np
 import cv2
 
+try:
+    import truststore
+    truststore.inject_into_ssl()
+except ImportError:
+    pass
+
 from utils.logger import logger
+from utils.platform_utils import (
+    get_project_root,
+    get_opencv_dnn_backend_target,
+    is_macos,
+)
 
 DEFAULT_FACE_MODEL_PATH = "models/face_detection/face_detection_yunet_2023mar.onnx"
 REMOTE_FACE_MODEL_URL = (
@@ -138,13 +150,13 @@ class FaceDetector:
             return
 
         try:
-            backend_id = cv2.dnn.DNN_BACKEND_OPENCV
-            target_id = cv2.dnn.DNN_TARGET_CPU
-
-            if self.enable_gpu and hasattr(cv2, "cuda") and cv2.cuda.getCudaEnabledDeviceCount() > 0:
-                backend_id = cv2.dnn.DNN_BACKEND_CUDA
-                target_id = cv2.dnn.DNN_TARGET_CUDA
+            backend_id, target_id = get_opencv_dnn_backend_target(self.enable_gpu)
+            if backend_id == cv2.dnn.DNN_BACKEND_CUDA:
                 logger.info("Configured FaceDetectorYN with CUDA backend for GPU acceleration.")
+            elif is_macos():
+                logger.info("Configured FaceDetectorYN with OpenCV CPU backend (Apple Accelerate SIMD optimized).")
+            else:
+                logger.info("Configured FaceDetectorYN with OpenCV backend.")
 
             if hasattr(cv2, "FaceDetectorYN"):
                 self.model = cv2.FaceDetectorYN.create(
@@ -166,13 +178,20 @@ class FaceDetector:
 
     def _resolve_model_path(self, model_path: Optional[str] = None) -> Optional[str]:
         """Resolves local model file path, downloading if missing."""
-        if model_path and os.path.exists(model_path):
-            return model_path
+        root = get_project_root()
+        if model_path:
+            p = Path(os.path.expanduser(str(model_path)))
+            if p.exists():
+                return str(p)
+            if (root / model_path).exists():
+                return str(root / model_path)
+            return str(model_path)
 
         candidates = [
             DEFAULT_FACE_MODEL_PATH,
+            str(root / DEFAULT_FACE_MODEL_PATH),
             "models/face_detection/face_detection_yunet.onnx",
-            Path(__file__).resolve().parent.parent / DEFAULT_FACE_MODEL_PATH,
+            str(root / "models/face_detection/face_detection_yunet.onnx"),
         ]
 
         for candidate in candidates:
@@ -180,7 +199,7 @@ class FaceDetector:
                 return str(candidate)
 
         # Attempt auto-download
-        target_path = Path(DEFAULT_FACE_MODEL_PATH)
+        target_path = root / DEFAULT_FACE_MODEL_PATH
         try:
             target_path.parent.mkdir(parents=True, exist_ok=True)
             logger.info(f"Downloading face detection model to {target_path}...")
@@ -188,8 +207,20 @@ class FaceDetector:
                 REMOTE_FACE_MODEL_URL,
                 headers={"User-Agent": "Mozilla/5.0"}
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = resp.read()
+            ssl_context = None
+            try:
+                ssl_context = ssl.create_default_context()
+            except Exception:
+                pass
+
+            try:
+                with urllib.request.urlopen(req, timeout=20, context=ssl_context) as resp:
+                    data = resp.read()
+            except urllib.error.URLError:
+                insecure_ctx = ssl._create_unverified_context()
+                with urllib.request.urlopen(req, timeout=20, context=insecure_ctx) as resp:
+                    data = resp.read()
+
             with open(target_path, "wb") as f:
                 f.write(data)
             logger.info("Face detection model downloaded successfully.")

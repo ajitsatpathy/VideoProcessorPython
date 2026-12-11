@@ -53,9 +53,12 @@ def run_gui(remaining_args=None):
     from gui.main_window import MainWindow
 
     os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'
+    os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
 
     qt_args = [sys.argv[0]] + (remaining_args or [])
     app = QApplication(qt_args)
+    app.setApplicationName("VideoProcessor")
+    app.setOrganizationName("VideoProcessor")
     window = MainWindow()
     window.show()
     return app.exec()
@@ -63,6 +66,7 @@ def run_gui(remaining_args=None):
 
 def run_service(cfg, interval=None):
     os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'
+    os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
     from processing.service_runner import ServiceRunner
     runner = ServiceRunner(config=cfg, interval_seconds=interval)
     return runner.run()

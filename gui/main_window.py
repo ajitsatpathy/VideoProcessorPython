@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 import numpy as np
@@ -60,11 +61,11 @@ class MainWindow(QMainWindow):
         settings_layout = QFormLayout()
 
         # Input / Output
-        self.lbl_input = QLabel(app_config.get("input_dir", "Not selected"))
+        self.lbl_input = QLabel(app_config.get("input_dir") or "Not selected")
         btn_input = QPushButton("Select Input Folder")
         btn_input.clicked.connect(self.select_input)
         
-        self.lbl_music = QLabel(app_config.get("music_path", "Not selected"))
+        self.lbl_music = QLabel(app_config.get("music_path") or "Not selected")
         btn_music = QPushButton("Select Background Music")
         btn_music.clicked.connect(self.select_music)
 
@@ -197,7 +198,12 @@ class MainWindow(QMainWindow):
             app_config.set("input_dir", folder)
 
     def select_music(self):
-        file, _ = QFileDialog.getOpenFileName(self, "Select Music File", "", "Audio Files (*.mp3 *.wav *.aac)")
+        file, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select Music File",
+            "",
+            "Audio Files (*.mp3 *.wav *.aac *.m4a *.flac);;All Files (*)"
+        )
         if file:
             self.lbl_music.setText(file)
             app_config.set("music_path", file)
@@ -302,7 +308,7 @@ class MainWindow(QMainWindow):
             QWidget {
                 background-color: #2b2b2b;
                 color: #ffffff;
-                font-family: Arial;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
                 font-size: 14px;
             }
             QPushButton {

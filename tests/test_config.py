@@ -192,6 +192,44 @@ class TestConfig(unittest.TestCase):
         cfg = Config(config_path=self.config_file)
         self.assertEqual(cfg.get("mode"), "service")
 
+    def test_container_and_mapping_protocol(self):
+        cfg = Config(config_path=self.config_file)
+
+        # Test __contains__
+        self.assertIn("enable_gpu", cfg)
+        self.assertIn("speed_multiplier", cfg)
+        self.assertIn("blur_plates", cfg)
+        self.assertIn("execution_mode", cfg)
+        self.assertNotIn("non_existent_key", cfg)
+
+        # Test __getitem__
+        self.assertEqual(cfg["speed_multiplier"], 4.0)
+        self.assertTrue(cfg["enable_gpu"])
+        self.assertEqual(cfg["execution_mode"], "gui")
+        self.assertFalse(cfg["blur_plates"])
+        with self.assertRaises(KeyError):
+            _ = cfg["non_existent_key"]
+
+        # Test __setitem__
+        cfg["speed_multiplier"] = 8.0
+        self.assertEqual(cfg["speed_multiplier"], 8.0)
+        self.assertEqual(cfg.get("speed_multiplier"), 8.0)
+
+        cfg["blur_plates"] = True
+        self.assertEqual(cfg["blur_mode"], 3)
+        self.assertTrue(cfg["blur_plates"])
+
+        # Test __iter__ and __len__
+        keys = list(cfg)
+        self.assertIn("speed_multiplier", keys)
+        self.assertIn("enable_gpu", keys)
+        self.assertEqual(len(cfg), len(cfg.settings))
+
+        # Test mapping views
+        self.assertEqual(set(cfg.keys()), set(cfg.settings.keys()))
+        self.assertEqual(len(list(cfg.values())), len(cfg.settings))
+        self.assertEqual(dict(cfg.items()), cfg.settings)
+
 
 class TestMainWindowConfigInteractions(unittest.TestCase):
     @classmethod

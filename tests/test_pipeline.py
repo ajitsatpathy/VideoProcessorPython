@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from processing.pipeline import VideoPipeline
+from utils.config import Config
 
 class TestVideoPipelineModelLoading(unittest.TestCase):
     def setUp(self):
@@ -254,6 +255,78 @@ class TestVideoPipelineModelLoading(unittest.TestCase):
         self.assertTrue(any("Face detection model loaded" in msg for msg in logs))
         self.assertTrue(any("Applying face blur..." in msg for msg in logs))
         self.assertTrue(any("Face blur completed" in msg for msg in logs))
+
+    @patch("processing.pipeline.PlateDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_model_loaded_when_blur_mode_vehicle_with_config_instance(self, mock_audio, mock_plate_detector_cls):
+        mock_detector_instance = MagicMock()
+        mock_detector_instance.use_yolo = True
+        mock_detector_instance.model = MagicMock()
+        mock_detector_instance.blur_plates.side_effect = lambda f: f
+        mock_plate_detector_cls.return_value = mock_detector_instance
+
+        logs = []
+        cfg = Config()
+        cfg.set("input_dir", str(self.input_dir))
+        cfg.set("output_dir", str(self.output_dir))
+        cfg.set("blur_mode", 2)
+        cfg.set("enable_gpu", True)
+        pipeline = VideoPipeline(cfg, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_plate_detector_cls.assert_called_once_with(mode="vehicle", enable_gpu=True)
+        self.assertIsNotNone(pipeline.plate_detector)
+        self.assertTrue(any("Vehicle blurring is enabled" in msg for msg in logs))
+        self.assertTrue(any("loaded successfully" in msg for msg in logs))
+
+    @patch("processing.pipeline.PlateDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_model_loaded_when_blur_mode_plate_with_config_instance(self, mock_audio, mock_plate_detector_cls):
+        mock_detector_instance = MagicMock()
+        mock_detector_instance.use_yolo = True
+        mock_detector_instance.model = MagicMock()
+        mock_detector_instance.blur_plates.side_effect = lambda f: f
+        mock_plate_detector_cls.return_value = mock_detector_instance
+
+        logs = []
+        cfg = Config()
+        cfg.set("input_dir", str(self.input_dir))
+        cfg.set("output_dir", str(self.output_dir))
+        cfg.set("blur_mode", 3)
+        cfg.set("enable_gpu", False)
+        pipeline = VideoPipeline(cfg, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_plate_detector_cls.assert_called_once_with(mode="plate", enable_gpu=False)
+        self.assertIsNotNone(pipeline.plate_detector)
+        self.assertTrue(any("License plate blurring is enabled" in msg for msg in logs))
+        self.assertTrue(any("loaded successfully" in msg for msg in logs))
+
+    @patch("processing.pipeline.PlateDetector")
+    @patch("processing.pipeline.AudioProcessor.add_background_music", return_value=True)
+    def test_model_loaded_when_enable_gpu_explicitly_passed_in_dict(self, mock_audio, mock_plate_detector_cls):
+        mock_detector_instance = MagicMock()
+        mock_detector_instance.use_yolo = True
+        mock_detector_instance.model = MagicMock()
+        mock_detector_instance.blur_plates.side_effect = lambda f: f
+        mock_plate_detector_cls.return_value = mock_detector_instance
+
+        logs = []
+        config = {
+            "input_dir": str(self.input_dir),
+            "output_dir": str(self.output_dir),
+            "blur_mode": "vehicle",
+            "enable_gpu": False,
+            "speed_multiplier": 1.0
+        }
+        pipeline = VideoPipeline(config, log_callback=logs.append)
+        result = pipeline.run()
+
+        self.assertTrue(result)
+        mock_plate_detector_cls.assert_called_once_with(mode="vehicle", enable_gpu=False)
+        self.assertIsNotNone(pipeline.plate_detector)
 
 if __name__ == "__main__":
     unittest.main()

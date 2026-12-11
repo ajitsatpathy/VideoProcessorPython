@@ -47,9 +47,9 @@ Modern dashcams record driving sessions in segmented clips (typically 1 to 5 min
 - Adding custom background music with automated looping, audio normalization, and trim-to-fit.
 
 ### Supported Formats
-- **Input Video Formats:** `.mp4`, `.mov`, `.avi`, `.mkv` (scanned case-insensitively).
-- **Input Audio Formats:** `.mp3`, `.wav`, `.aac`.
-- **Output Video Format:** Contiguous `.mp4` container (video encoded via OpenCV `mp4v` codec, final remux encoded with `aac` stereo audio via FFmpeg).
+- **Input Video Formats:** `.mp4`, `.mov`, `.avi`, `.mkv`, `.m4v` (scanned case-insensitively, automatically ignoring macOS `._*` AppleDouble metadata and `.DS_Store` files).
+- **Input Audio Formats:** `.mp3`, `.wav`, `.aac`, `.m4a`, `.flac`.
+- **Output Video Format:** Contiguous `.mp4` container (video encoded using `avc1` / H.264 on macOS for QuickTime Player compatibility, or `mp4v` on Windows/Linux; final remux encoded with `aac` stereo audio via FFmpeg).
 
 ---
 
@@ -57,6 +57,7 @@ Modern dashcams record driving sessions in segmented clips (typically 1 to 5 min
 
 | Feature | Supported | Description |
 | :--- | :---: | :--- |
+| **Cross-Platform OS Support** | Yes | Full native support for Windows and macOS (Intel & Apple Silicon M-series). |
 | **Multi-Video Batch Merge** | Yes | Sequentially discovers, orders, and concatenates 100+ split recording files. |
 | **Time-Lapse Speedup** | Yes | Configurable speed multipliers (1.0x to 32.0x) via deterministic frame skipping. |
 | **Stationary Clip Removal** | Yes | Frame differencing calculates motion scores; trims stopped footage (e.g., traffic signals). |
@@ -70,7 +71,7 @@ Modern dashcams record driving sessions in segmented clips (typically 1 to 5 min
 | **Live GUI Video Preview** | Yes | Optional downscaled (640x360 RGB) real-time preview throttled to maintain high processing throughput. |
 | **Threaded GUI Execution** | Yes | Pipeline executes on a dedicated `QThread`, keeping the PySide6 UI responsive. |
 | **Safe Cancellation** | Yes | Safe mid-process cancellation with immediate cleanup of partial temporary artifacts. |
-| **Hardware GPU Support** | Yes | Checks for CUDA devices; activates GPU inference for PyTorch and OpenCV DNN when available. |
+| **Hardware GPU Support** | Yes | Automatically detects and uses NVIDIA CUDA on Windows or Apple Silicon Metal (MPS) on macOS. |
 | **Runtime Persistence Decoupling**| Yes | UI settings update runtime in-memory configuration without overwriting `config.json` on disk. |
 
 ---
@@ -615,19 +616,32 @@ python -m unittest tests/test_config.py
 ```
 
 ### 4. Building Standalone Executable
-You can package the application into a standalone Windows binary using PyInstaller:
+You can package the application into a standalone executable using PyInstaller:
 
+**On Windows:**
+```powershell
+pip install pyinstaller
+
+pyinstaller --noconfirm --onedir --windowed `
+    --name "VideoProcessor" `
+    --add-data "models;models" `
+    --add-data "gui/assets;gui/assets" `
+    --add-data "config.json;." `
+    main.py
+```
+
+**On macOS:**
 ```bash
 pip install pyinstaller
 
 pyinstaller --noconfirm --onedir --windowed \
     --name "VideoProcessor" \
-    --add-data "models;models" \
-    --add-data "gui/assets;gui/assets" \
-    --add-data "config.json;." \
+    --add-data "models:models" \
+    --add-data "gui/assets:gui/assets" \
+    --add-data "config.json:." \
     main.py
 ```
-Output binaries will be generated inside `dist/VideoProcessor/`.
+Output binaries/bundles will be generated inside `dist/VideoProcessor/` (or `dist/VideoProcessor.app` on macOS).
 
 ---
 

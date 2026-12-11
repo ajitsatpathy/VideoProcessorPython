@@ -15,7 +15,9 @@ try:
 except ImportError:
     HAS_YOLO = False
 
+from pathlib import Path
 from utils.logger import logger
+from utils.platform_utils import get_project_root, get_torch_device
 
 DEFAULT_PLATE_MODEL_PATH = "models/yolo/license_plate_detector.pt"
 FALLBACK_COCO_MODEL_PATH = "models/yolo/yolov8n.pt"
@@ -25,7 +27,7 @@ REMOTE_PLATE_MODEL_URL = (
 
 class PlateDetector:
 
-    def __init__(self, model_path=None, enabled=True, mode=None):
+    def __init__(self, model_path=None, enabled=True, mode=None, enable_gpu=True, device=None):
         # Determine mode: "none" (1), "vehicle" (2), or "plate" (3)
         if mode is not None:
             mode_str = str(mode).lower().strip()
@@ -49,6 +51,8 @@ class PlateDetector:
 
         self.enabled = bool(enabled and self.mode != "none")
         self.model_path = model_path
+        self.enable_gpu = bool(enable_gpu)
+        self.device = device or get_torch_device(enable_gpu=self.enable_gpu)
         self.use_yolo = False
         self.model = None
         self.is_plate_model = (self.mode == "plate")
@@ -106,36 +110,53 @@ class PlateDetector:
         Resolves the appropriate model path for the current mode:
         - Mode 'vehicle': resolves exclusively to FALLBACK_COCO_MODEL_PATH (yolov8n.pt).
         - Mode 'plate': resolves exclusively to dedicated license plate detector.
+        Checks current working directory as well as the project root directory.
         """
+        root = get_project_root()
         if model_path:
-            return model_path
+            p = Path(os.path.expanduser(str(model_path)))
+            if p.exists():
+                return str(p)
+            if (root / model_path).exists():
+                return str(root / model_path)
+            return str(model_path)
 
         if self.mode == "vehicle":
+            candidates = [
+                FALLBACK_COCO_MODEL_PATH,
+                str(root / FALLBACK_COCO_MODEL_PATH),
+            ]
+            for cand in candidates:
+                if os.path.exists(cand):
+                    return cand
             return FALLBACK_COCO_MODEL_PATH
 
         if self.mode == "plate":
             candidates = [
                 DEFAULT_PLATE_MODEL_PATH,
+                str(root / DEFAULT_PLATE_MODEL_PATH),
                 "models/yolo/plate.pt",
+                str(root / "models/yolo/plate.pt"),
             ]
             for candidate in candidates:
                 if os.path.exists(candidate):
                     return candidate
 
             # Attempt to auto-download dedicated license plate model
+            target_path = root / DEFAULT_PLATE_MODEL_PATH
             try:
-                os.makedirs(os.path.dirname(DEFAULT_PLATE_MODEL_PATH), exist_ok=True)
-                logger.info(f"Downloading license plate detection model to {DEFAULT_PLATE_MODEL_PATH}...")
+                os.makedirs(os.path.dirname(str(target_path)), exist_ok=True)
+                logger.info(f"Downloading license plate detection model to {target_path}...")
                 req = urllib.request.Request(
                     REMOTE_PLATE_MODEL_URL,
                     headers={"User-Agent": "Mozilla/5.0"}
                 )
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     data = resp.read()
-                with open(DEFAULT_PLATE_MODEL_PATH, "wb") as f:
+                with open(target_path, "wb") as f:
                     f.write(data)
                 logger.info("License plate detection model downloaded successfully.")
-                return DEFAULT_PLATE_MODEL_PATH
+                return str(target_path)
             except Exception as e:
                 logger.warning(f"Failed to auto-download license plate model: {e}.")
                 return DEFAULT_PLATE_MODEL_PATH
@@ -210,7 +231,19 @@ class PlateDetector:
 
         if self.use_yolo and self.model:
             try:
-                results = self.model(frame, verbose=False)
+                try:
+                    results = self.model(frame, verbose=False, device=self.device)
+                except Exception as dev_err:
+                    if self.device != "cpu":
+                        logger.warning(
+                            f"YOLO inference on device '{self.device}' failed: {dev_err}. "
+                            f"Falling back to CPU."
+                        )
+                        self.device = "cpu"
+                        results = self.model(frame, verbose=False, device="cpu")
+                    else:
+                        raise dev_err
+
                 for r in results:
                     boxes = r.boxes
                     if boxes is None or len(boxes) == 0:
