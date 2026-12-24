@@ -1,16 +1,15 @@
-import ffmpeg
 import os
 import shutil
+from pathlib import Path
+import ffmpeg
+
 from utils.logger import logger
+from utils.platform_utils import find_ffmpeg_executable
 
 class AudioProcessor:
     @staticmethod
     def get_ffmpeg_path():
-        try:
-            import imageio_ffmpeg
-            return imageio_ffmpeg.get_ffmpeg_exe()
-        except Exception:
-            return shutil.which("ffmpeg") or "ffmpeg"
+        return find_ffmpeg_executable()
 
     @staticmethod
     def add_background_music(video_path, music_path, output_path, volume=0.5):
@@ -18,23 +17,32 @@ class AudioProcessor:
         Overlays background music onto the video using FFmpeg.
         Loops the audio if it's shorter than the video, and cuts it at the video's end.
         """
-        logger.info(f"Adding background music: {music_path} to {video_path}")
+        # Resolve paths safely across platforms
+        safe_video = Path(os.path.expanduser(str(video_path)))
+        safe_music = Path(os.path.expanduser(str(music_path)))
+        safe_output = Path(os.path.expanduser(str(output_path)))
+
+        resolved_video = str(safe_video.resolve()) if safe_video.exists() else str(safe_video)
+        resolved_music = str(safe_music.resolve()) if safe_music.exists() else str(safe_music)
+        resolved_output = str(safe_output)
+
+        logger.info(f"Adding background music: {resolved_music} to {resolved_video}")
         ffmpeg_cmd = AudioProcessor.get_ffmpeg_path()
         if not ffmpeg_cmd:
             logger.error("FFmpeg executable could not be found.")
             return False
 
         try:
-            video = ffmpeg.input(video_path)
+            video = ffmpeg.input(resolved_video)
             
             # Select audio stream explicitly and loop indefinitely
-            audio = ffmpeg.input(music_path, stream_loop=-1)['a'].filter('volume', volume)
+            audio = ffmpeg.input(resolved_music, stream_loop=-1)['a'].filter('volume', volume)
             
             # shortest=None ensures the output stops when the shortest stream (the video) ends
             out = ffmpeg.output(
                 video['v'], 
                 audio, 
-                output_path, 
+                resolved_output, 
                 vcodec='copy', 
                 acodec='aac', 
                 shortest=None
